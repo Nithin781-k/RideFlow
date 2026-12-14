@@ -9,6 +9,7 @@ import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
 import { NotFoundPage } from './pages/public/NotFoundPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
+import { RiderDashboardPage } from './pages/dashboard/RiderDashboardPage';
 import { RoleDashboardPage } from './pages/dashboard/RoleDashboardPage';
 import { ROLES } from './utils/constants';
 import './App.css';
@@ -28,15 +29,7 @@ export function AppRoutes() {
 
         <Route element={<ProtectedRoute />}>
           <Route element={<RoleRoute allowedRoles={[ROLES.RIDER]} />}>
-            <Route
-              path="/rider"
-              element={
-                <RoleDashboardPage
-                  title="Rider Dashboard"
-                  description="Local ride booking and bus seat reservation tools will appear here in upcoming phases."
-                />
-              }
-            />
+            <Route path="/rider" element={<RiderDashboardPage />} />
           </Route>
 
           <Route element={<RoleRoute allowedRoles={[ROLES.DRIVER]} />}>

@@ -15,7 +15,16 @@ function validate(schema, target = 'body') {
       return next(new AppError('Validation failed', 400, details));
     }
 
-    req[target] = result.data;
+    if (target === 'query') {
+      Object.defineProperty(req, 'query', {
+        value: result.data,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    } else {
+      req[target] = result.data;
+    }
     return next();
   };
 }
