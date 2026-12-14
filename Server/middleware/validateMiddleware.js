@@ -1,0 +1,23 @@
+const AppError = require('../utils/AppError');
+
+/**
+ * Validates req[target] against a Zod schema and replaces it with the parsed/stripped data.
+ */
+function validate(schema, target = 'body') {
+  return (req, _res, next) => {
+    const result = schema.safeParse(req[target]);
+
+    if (!result.success) {
+      const details = result.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      return next(new AppError('Validation failed', 400, details));
+    }
+
+    req[target] = result.data;
+    return next();
+  };
+}
+
+module.exports = { validate };
