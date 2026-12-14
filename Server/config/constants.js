@@ -5,11 +5,7 @@ const ROLES = Object.freeze({
   ADMIN: 'admin',
 });
 
-const PUBLIC_REGISTER_ROLES = Object.freeze([
-  ROLES.RIDER,
-  ROLES.DRIVER,
-  ROLES.BUS_OPERATOR,
-]);
+const PUBLIC_REGISTER_ROLES = Object.freeze([ROLES.RIDER]);
 
 const VERIFICATION_STATUS = Object.freeze({
   PENDING: 'pending',

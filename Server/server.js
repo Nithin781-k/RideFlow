@@ -6,6 +6,7 @@ const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
 const { connectDB } = require('./config/db');
 const healthRoutes = require('./routes/healthRoutes');
+const authRoutes = require('./routes/authRoutes');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -17,6 +18,8 @@ app.use(
   cors({
     origin: allowedOrigin,
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
   })
 );
 
@@ -24,8 +27,9 @@ app.use(
 app.use(express.json({ limit: '10kb' }));
 app.use(cookieParser());
 
-// Health check endpoint
+// Health check & authentication endpoints
 app.use('/api/health', healthRoutes);
+app.use('/api/auth', authRoutes);
 
 // 404 and centralized error handling
 app.use(notFound);
