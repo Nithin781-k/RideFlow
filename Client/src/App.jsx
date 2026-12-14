@@ -1,110 +1,92 @@
-import { useEffect, useState } from 'react';
-import { API_BASE_URL, getHealthStatus } from './services/api';
+import { Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import { Navbar } from './components/common/Navbar';
+import { ProtectedRoute } from './components/routing/ProtectedRoute';
+import { RoleRoute } from './components/routing/RoleRoute';
+import { PublicOnlyRoute } from './components/routing/PublicOnlyRoute';
+import { HomePage } from './pages/public/HomePage';
+import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
+import { NotFoundPage } from './pages/public/NotFoundPage';
+import { LoginPage } from './pages/auth/LoginPage';
+import { RegisterPage } from './pages/auth/RegisterPage';
+import { RoleDashboardPage } from './pages/dashboard/RoleDashboardPage';
+import { ROLES } from './utils/constants';
 import './App.css';
 
-function App() {
-  const [state, setState] = useState({
-    loading: true,
-    data: null,
-    error: null,
-  });
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    getHealthStatus(controller.signal)
-      .then((data) => {
-        setState({ loading: false, data, error: null });
-      })
-      .catch((error) => {
-        if (error.name === 'AbortError') return;
-        setState({
-          loading: false,
-          data: null,
-          error: error.message || 'Unable to reach backend server',
-        });
-      });
-
-    return () => controller.abort();
-  }, []);
-
-  const handleRetry = async () => {
-    setState((prev) => ({ ...prev, loading: true, error: null }));
-
-    try {
-      const data = await getHealthStatus();
-      setState({ loading: false, data, error: null });
-    } catch (error) {
-      setState({
-        loading: false,
-        data: null,
-        error: error.message || 'Unable to reach backend server',
-      });
-    }
-  };
-
-  const isConnected = Boolean(state.data?.success);
-
+export function AppRoutes() {
   return (
-    <main className="health-page">
-      <section className="health-card" aria-live="polite">
-        <span className="eyebrow">RideFlow • Phase 2 Integration</span>
-        <h1>System Connection Status</h1>
-        <p className="subtitle">
-          Frontend API Base URL: <code>{API_BASE_URL}</code>
-        </p>
+    <>
+      <Navbar />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-        {state.loading && (
-          <div className="status-box status-loading">
-            <strong>Checking backend connection...</strong>
-            <span>Calling GET /api/health</span>
-          </div>
-        )}
+        <Route element={<PublicOnlyRoute />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+        </Route>
 
-        {!state.loading && isConnected && (
-          <div className="status-box status-ok">
-            <strong>Connected to RideFlow Backend</strong>
-            <dl className="status-details">
-              <div>
-                <dt>Message</dt>
-                <dd>{state.data.message}</dd>
-              </div>
-              <div>
-                <dt>Server Status</dt>
-                <dd>{state.data.status}</dd>
-              </div>
-              <div>
-                <dt>Database</dt>
-                <dd>{state.data.database}</dd>
-              </div>
-              <div>
-                <dt>Checked At</dt>
-                <dd>{new Date(state.data.timestamp).toLocaleTimeString()}</dd>
-              </div>
-            </dl>
-          </div>
-        )}
+        <Route element={<ProtectedRoute />}>
+          <Route element={<RoleRoute allowedRoles={[ROLES.RIDER]} />}>
+            <Route
+              path="/rider"
+              element={
+                <RoleDashboardPage
+                  title="Rider Dashboard"
+                  description="Local ride booking and bus seat reservation tools will appear here in upcoming phases."
+                />
+              }
+            />
+          </Route>
 
-        {!state.loading && state.error && (
-          <div className="status-box status-error">
-            <strong>Backend Connection Failed</strong>
-            <p>{state.error}</p>
-            <span className="hint">
-              Make sure Server/.env has your MONGO_URI and the backend is running on port 5000.
-            </span>
-          </div>
-        )}
+          <Route element={<RoleRoute allowedRoles={[ROLES.DRIVER]} />}>
+            <Route
+              path="/driver"
+              element={
+                <RoleDashboardPage
+                  title="Driver Dashboard"
+                  description="Driver verification, vehicle registration, and ride acceptance tools will appear here in upcoming phases."
+                />
+              }
+            />
+          </Route>
 
-        <button
-          type="button"
-          className="retry-button"
-          onClick={handleRetry}
-          disabled={state.loading}
-        >
-          {state.loading ? 'Checking...' : 'Re-check Connection'}
-        </button>
-      </section>
-    </main>
+          <Route element={<RoleRoute allowedRoles={[ROLES.BUS_OPERATOR]} />}>
+            <Route
+              path="/operator"
+              element={
+                <RoleDashboardPage
+                  title="Bus Operator Dashboard"
+                  description="Bus fleet, route, schedule management, and passenger manifests will appear here in upcoming phases."
+                />
+              }
+            />
+          </Route>
+
+          <Route element={<RoleRoute allowedRoles={[ROLES.ADMIN]} />}>
+            <Route
+              path="/admin"
+              element={
+                <RoleDashboardPage
+                  title="Administrator Dashboard"
+                  description="User moderation, driver/operator verification, and platform oversight tools will appear here in upcoming phases."
+                />
+              }
+            />
+          </Route>
+        </Route>
+
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </>
+  );
+}
+
+function App() {
+  return (
+    <AuthProvider>
+      <AppRoutes />
+    </AuthProvider>
   );
 }
 

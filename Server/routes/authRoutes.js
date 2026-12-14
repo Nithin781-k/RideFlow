@@ -8,8 +8,8 @@ const { registerSchema, loginSchema } = require('../utils/validators');
 const router = express.Router();
 
 router.get('/csrf-token', authController.getCsrfToken);
-router.post('/register', validate(registerSchema), authController.register);
-router.post('/login', validate(loginSchema), authController.login);
+router.post('/register', csrfProtect, validate(registerSchema), authController.register);
+router.post('/login', csrfProtect, validate(loginSchema), authController.login);
 router.post('/logout', csrfProtect, authController.logout);
 router.get('/me', protect, authController.getMe);
 
