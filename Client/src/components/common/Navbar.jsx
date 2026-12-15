@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { getDashboardPathForRole, ROLE_LABELS } from '../../utils/constants';
+import { getDashboardPathForRole, ROLE_LABELS, ROLES } from '../../utils/constants';
 
 export function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -42,6 +42,11 @@ export function Navbar() {
               <Link to={getDashboardPathForRole(user.role)} className="nav-link">
                 {ROLE_LABELS[user.role] || user.role} Dashboard
               </Link>
+              {user.role === ROLES.RIDER && (
+                <Link to="/driver/apply" className="nav-link">
+                  Drive with RideFlow
+                </Link>
+              )}
               <span className="nav-user">{user.name}</span>
               <button
                 type="button"

@@ -1,18 +1,20 @@
 const express = require('express');
 const rideController = require('../controllers/rideController');
 const { protect } = require('../middleware/authMiddleware');
-const { authorize } = require('../middleware/roleMiddleware');
+const { authorize, requireVerifiedDriver } = require('../middleware/roleMiddleware');
 const { csrfProtect } = require('../middleware/csrfMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
 const {
   rideEstimateSchema,
   createRideSchema,
   myRidesQuerySchema,
+  driverRideStatusSchema,
 } = require('../utils/validators');
 const { ROLES } = require('../config/constants');
 
 const router = express.Router();
 
+// Rider endpoints
 router.post(
   '/estimate',
   protect,
@@ -37,6 +39,44 @@ router.get(
   authorize(ROLES.RIDER),
   validate(myRidesQuerySchema, 'query'),
   rideController.getMyRides
+);
+
+// Verified driver endpoints
+router.get(
+  '/available',
+  protect,
+  authorize(ROLES.DRIVER),
+  requireVerifiedDriver,
+  validate(myRidesQuerySchema, 'query'),
+  rideController.getAvailableRides
+);
+
+router.get(
+  '/driver/my',
+  protect,
+  authorize(ROLES.DRIVER),
+  requireVerifiedDriver,
+  validate(myRidesQuerySchema, 'query'),
+  rideController.getDriverRides
+);
+
+router.patch(
+  '/:id/accept',
+  protect,
+  authorize(ROLES.DRIVER),
+  requireVerifiedDriver,
+  csrfProtect,
+  rideController.acceptRide
+);
+
+router.patch(
+  '/:id/status',
+  protect,
+  authorize(ROLES.DRIVER),
+  requireVerifiedDriver,
+  csrfProtect,
+  validate(driverRideStatusSchema),
+  rideController.updateRideStatus
 );
 
 module.exports = router;

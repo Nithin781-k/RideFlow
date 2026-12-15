@@ -37,8 +37,66 @@ async function getMyRides(req, res) {
   });
 }
 
+/**
+ * GET /api/rides/available
+ */
+async function getAvailableRides(req, res) {
+  const result = await rideService.getAvailableRidesForDriver(req.user._id, req.query);
+
+  res.status(200).json({
+    success: true,
+    data: result,
+  });
+}
+
+/**
+ * GET /api/rides/driver/my
+ */
+async function getDriverRides(req, res) {
+  const result = await rideService.getDriverRides(req.user._id, req.query);
+
+  res.status(200).json({
+    success: true,
+    data: result,
+  });
+}
+
+/**
+ * PATCH /api/rides/:id/accept
+ */
+async function acceptRide(req, res) {
+  const ride = await rideService.acceptRideRequest(req.user._id, req.params.id);
+
+  res.status(200).json({
+    success: true,
+    message: 'Ride accepted',
+    data: { ride },
+  });
+}
+
+/**
+ * PATCH /api/rides/:id/status
+ */
+async function updateRideStatus(req, res) {
+  const ride = await rideService.updateRideStatusByDriver(
+    req.user._id,
+    req.params.id,
+    req.body
+  );
+
+  res.status(200).json({
+    success: true,
+    message: `Ride status updated to ${ride.status}`,
+    data: { ride },
+  });
+}
+
 module.exports = {
   estimateFare,
   createRide,
   getMyRides,
+  getAvailableRides,
+  getDriverRides,
+  acceptRide,
+  updateRideStatus,
 };

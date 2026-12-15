@@ -26,6 +26,9 @@ function errorHandler(err, req, res, _next) {
     message = Object.values(err.errors || {})
       .map((item) => item.message)
       .join(', ') || 'Validation failed';
+  } else if (err.name === 'CastError') {
+    statusCode = 400;
+    message = `Invalid ${err.path || 'identifier'} format`;
   }
 
   res.status(statusCode).json({

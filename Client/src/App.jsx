@@ -10,6 +10,9 @@ import { NotFoundPage } from './pages/public/NotFoundPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { RiderDashboardPage } from './pages/dashboard/RiderDashboardPage';
+import { DriverApplicationPage } from './pages/dashboard/DriverApplicationPage';
+import { DriverDashboardPage } from './pages/dashboard/DriverDashboardPage';
+import { AdminDashboardPage } from './pages/dashboard/AdminDashboardPage';
 import { RoleDashboardPage } from './pages/dashboard/RoleDashboardPage';
 import { ROLES } from './utils/constants';
 import './App.css';
@@ -32,16 +35,12 @@ export function AppRoutes() {
             <Route path="/rider" element={<RiderDashboardPage />} />
           </Route>
 
+          <Route element={<RoleRoute allowedRoles={[ROLES.RIDER, ROLES.DRIVER]} />}>
+            <Route path="/driver/apply" element={<DriverApplicationPage />} />
+          </Route>
+
           <Route element={<RoleRoute allowedRoles={[ROLES.DRIVER]} />}>
-            <Route
-              path="/driver"
-              element={
-                <RoleDashboardPage
-                  title="Driver Dashboard"
-                  description="Driver verification, vehicle registration, and ride acceptance tools will appear here in upcoming phases."
-                />
-              }
-            />
+            <Route path="/driver" element={<DriverDashboardPage />} />
           </Route>
 
           <Route element={<RoleRoute allowedRoles={[ROLES.BUS_OPERATOR]} />}>
@@ -57,15 +56,7 @@ export function AppRoutes() {
           </Route>
 
           <Route element={<RoleRoute allowedRoles={[ROLES.ADMIN]} />}>
-            <Route
-              path="/admin"
-              element={
-                <RoleDashboardPage
-                  title="Administrator Dashboard"
-                  description="User moderation, driver/operator verification, and platform oversight tools will appear here in upcoming phases."
-                />
-              }
-            />
+            <Route path="/admin" element={<AdminDashboardPage />} />
           </Route>
         </Route>
 

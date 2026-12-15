@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { ROLE_LABELS } from '../../utils/constants';
 import { createRide, estimateRideFare, getMyRides } from '../../services/rideService';
@@ -286,6 +286,9 @@ export function RiderDashboardPage() {
               </p>
             </div>
             <div className="action-row">
+              <Link to="/driver/apply" className="secondary-button small">
+                Become a Driver
+              </Link>
               <button
                 type="button"
                 className="secondary-button small"
@@ -598,6 +601,14 @@ export function RiderDashboardPage() {
                     <p className="ride-route">
                       <strong>To:</strong> {ride.dropoffLocation?.address}
                     </p>
+                    {ride.driver && (
+                      <p className="ride-route">
+                        <strong>Driver:</strong> {ride.driver.name}
+                        {ride.vehicle
+                          ? ` • ${ride.vehicle.make} ${ride.vehicle.model} (${ride.vehicle.color}) • ${ride.vehicle.plateNumber}`
+                          : ''}
+                      </p>
+                    )}
                     <div className="ride-meta">
                       <span>{ride.distanceKm} km</span>
                       <strong>{formatInr(ride.estimatedFare)}</strong>

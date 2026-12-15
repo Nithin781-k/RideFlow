@@ -1,5 +1,11 @@
 const { z } = require('zod');
-const { ROLES, VEHICLE_TYPES, PAYMENT_METHODS } = require('../config/constants');
+const {
+  ROLES,
+  VEHICLE_TYPES,
+  PAYMENT_METHODS,
+  VERIFICATION_STATUS,
+  RIDE_STATUS,
+} = require('../config/constants');
 
 const phoneRegex = /^\+?[0-9]{10,15}$/;
 
@@ -97,10 +103,124 @@ const myRidesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional().default(10),
 });
 
+const driverApplicationSchema = z.object({
+  licenseNumber: z
+    .string({ required_error: 'License number is required' })
+    .trim()
+    .toUpperCase()
+    .min(5, 'License number must be at least 5 characters')
+    .max(40, 'License number cannot exceed 40 characters')
+    .regex(/^[A-Z0-9-]+$/, 'License number may only contain letters, numbers, and hyphens'),
+  licenseExpiry: z.coerce
+    .date({
+      required_error: 'License expiry date is required',
+      invalid_type_error: 'Please provide a valid license expiry date',
+    })
+    .refine((date) => date > new Date(), {
+      message: 'License expiry date must be in the future',
+    }),
+  vehicle: z.object({
+    vehicleType: rideVehicleTypeSchema,
+    make: z
+      .string({ required_error: 'Vehicle make is required' })
+      .trim()
+      .min(2, 'Vehicle make must be at least 2 characters')
+      .max(50, 'Vehicle make cannot exceed 50 characters'),
+    model: z
+      .string({ required_error: 'Vehicle model is required' })
+      .trim()
+      .min(1, 'Vehicle model is required')
+      .max(50, 'Vehicle model cannot exceed 50 characters'),
+    color: z
+      .string({ required_error: 'Vehicle color is required' })
+      .trim()
+      .min(2, 'Vehicle color must be at least 2 characters')
+      .max(30, 'Vehicle color cannot exceed 30 characters'),
+    plateNumber: z
+      .string({ required_error: 'Plate number is required' })
+      .trim()
+      .toUpperCase()
+      .min(4, 'Plate number must be at least 4 characters')
+      .max(20, 'Plate number cannot exceed 20 characters')
+      .regex(/^[A-Z0-9-]+$/, 'Plate number may only contain letters, numbers, and hyphens'),
+    seatCapacity: z.coerce
+      .number({ required_error: 'Seat capacity is required' })
+      .int('Seat capacity must be a whole number')
+      .min(1, 'Seat capacity must be at least 1')
+      .max(6, 'Seat capacity cannot exceed 6'),
+  }),
+});
+
+const driverAvailabilitySchema = z.object({
+  isAvailable: z.boolean({
+    required_error: 'isAvailable boolean is required',
+    invalid_type_error: 'isAvailable must be a boolean',
+  }),
+});
+
+const adminDriverListQuerySchema = z.object({
+  status: z
+    .enum([
+      VERIFICATION_STATUS.PENDING,
+      VERIFICATION_STATUS.VERIFIED,
+      VERIFICATION_STATUS.REJECTED,
+    ])
+    .optional(),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(10),
+});
+
+const verifyDriverSchema = z
+  .object({
+    status: z.enum([VERIFICATION_STATUS.VERIFIED, VERIFICATION_STATUS.REJECTED], {
+      errorMap: () => ({ message: 'Verification status must be verified or rejected' }),
+    }),
+    rejectionReason: z
+      .string()
+      .trim()
+      .max(300, 'Rejection reason cannot exceed 300 characters')
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.status !== VERIFICATION_STATUS.REJECTED ||
+      (typeof data.rejectionReason === 'string' && data.rejectionReason.length >= 3),
+    {
+      message: 'Rejection reason (at least 3 characters) is required when rejecting',
+      path: ['rejectionReason'],
+    }
+  );
+
+const driverRideStatusSchema = z.object({
+  status: z.enum(
+    [
+      RIDE_STATUS.ARRIVED,
+      RIDE_STATUS.IN_PROGRESS,
+      RIDE_STATUS.COMPLETED,
+      RIDE_STATUS.CANCELLED,
+    ],
+    {
+      errorMap: () => ({
+        message: 'Status must be arrived, in_progress, completed, or cancelled',
+      }),
+    }
+  ),
+  cancellationReason: z
+    .string()
+    .trim()
+    .max(300, 'Cancellation reason cannot exceed 300 characters')
+    .optional(),
+});
+
 module.exports = {
   registerSchema,
   loginSchema,
   rideEstimateSchema,
   createRideSchema,
   myRidesQuerySchema,
+  driverApplicationSchema,
+  driverAvailabilitySchema,
+  adminDriverListQuerySchema,
+  verifyDriverSchema,
+  driverRideStatusSchema,
 };
