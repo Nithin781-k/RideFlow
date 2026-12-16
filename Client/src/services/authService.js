@@ -15,10 +15,14 @@ export async function registerRider({ name, email, phone, password }) {
   });
 }
 
-export async function loginUser({ email, password }) {
+export async function loginUser({ email, password, loginType }) {
   return apiRequest('/auth/login', {
     method: 'POST',
-    body: { email, password },
+    body: {
+      email,
+      password,
+      ...(loginType ? { loginType } : {}),
+    },
   });
 }
 

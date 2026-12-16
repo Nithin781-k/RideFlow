@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { BUS_BOOKING_STATUS } = require('../config/constants');
+const { BUS_BOOKING_STATUS, PAYMENT_METHODS } = require('../config/constants');
 
 const passengerSchema = new mongoose.Schema(
   {
@@ -91,6 +91,19 @@ const busBookingSchema = new mongoose.Schema(
       },
       default: BUS_BOOKING_STATUS.PENDING_PAYMENT,
     },
+    paymentMethod: {
+      type: String,
+      enum: {
+        values: Object.values(PAYMENT_METHODS),
+        message: 'Payment method {VALUE} is not supported',
+      },
+      default: PAYMENT_METHODS.RAZORPAY,
+    },
+    paymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Payment',
+      default: null,
+    },
     holdExpiresAt: {
       type: Date,
       default: null,
@@ -112,6 +125,7 @@ const busBookingSchema = new mongoose.Schema(
 busBookingSchema.index({ riderId: 1, createdAt: -1 });
 busBookingSchema.index({ scheduleId: 1, status: 1 });
 busBookingSchema.index({ status: 1, holdExpiresAt: 1 });
+busBookingSchema.index({ operatorId: 1, status: 1, createdAt: -1 });
 
 busBookingSchema.pre('validate', function () {
   if (!Array.isArray(this.seatNumbers) || this.seatNumbers.length === 0) {

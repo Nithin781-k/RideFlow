@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { getDashboardPathForRole } from '../../utils/constants';
+import { RideFlowLogo } from '../../components/common/RideFlowLogo';
+import { IndiaMobilityMap } from '../../components/common/IndiaMobilityMap';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^\+?[0-9]{10,15}$/;
@@ -17,32 +19,39 @@ export function RegisterPage() {
     password: '',
     confirmPassword: '',
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [success, setSuccess] = useState('');
 
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    }
   };
 
   const validateForm = () => {
+    const nextErrors = {};
     if (form.name.trim().length < 2) {
-      return 'Name must be at least 2 characters.';
+      nextErrors.name = 'Full name must be at least 2 characters.';
     }
     if (!EMAIL_PATTERN.test(form.email.trim())) {
-      return 'Please enter a valid email address.';
+      nextErrors.email = 'Please enter a valid email address.';
     }
     if (!PHONE_PATTERN.test(form.phone.trim())) {
-      return 'Phone number must be 10 to 15 digits (optional leading +).';
+      nextErrors.phone = 'Enter 10 to 15 digits (optional leading +91).';
     }
     if (form.password.length < 8) {
-      return 'Password must be at least 8 characters.';
+      nextErrors.password = 'Password must be at least 8 characters long.';
     }
-    if (form.password !== form.confirmPassword) {
-      return 'Passwords do not match.';
+    if (!form.confirmPassword || form.password !== form.confirmPassword) {
+      nextErrors.confirmPassword = 'Passwords do not match.';
     }
-    return '';
+    return nextErrors;
   };
 
   const handleSubmit = async (event) => {
@@ -50,12 +59,14 @@ export function RegisterPage() {
     setError('');
     setSuccess('');
 
-    const validationError = validateForm();
-    if (validationError) {
-      setError(validationError);
+    const nextErrors = validateForm();
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setError('Please fix the highlighted fields before creating your account.');
       return;
     }
 
+    setFieldErrors({});
     setSubmitting(true);
     try {
       const user = await register({
@@ -64,7 +75,7 @@ export function RegisterPage() {
         phone: form.phone.trim(),
         password: form.password,
       });
-      setSuccess('Rider account created. Redirecting...');
+      setSuccess('Rider account created successfully. Redirecting...');
       navigate(getDashboardPathForRole(user?.role || 'rider'), { replace: true });
     } catch (err) {
       const detailMsg = err.details?.[0]?.message;
@@ -75,111 +86,189 @@ export function RegisterPage() {
   };
 
   return (
-    <main className="page-center">
-      <section className="panel auth-panel">
-        <span className="eyebrow">RideFlow Rider Registration</span>
-        <h1>Create Account</h1>
-        <p className="muted-text">
-          Public registration creates a <strong>Rider</strong> account for local rides and bus bookings.
-        </p>
-
-        {error && (
-          <div className="alert alert-error" role="alert">
-            {error}
-          </div>
-        )}
-
-        {success && (
-          <div className="alert alert-success" role="status">
-            {success}
-          </div>
-        )}
-
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="reg-name">Full Name</label>
-            <input
-              id="reg-name"
-              name="name"
-              type="text"
-              autoComplete="name"
-              placeholder="Aarav Sharma"
-              value={form.name}
-              onChange={handleChange}
-              disabled={submitting}
-              required
-            />
+    <main className="rf-auth-page">
+      <div className="rf-auth-shell">
+        <aside className="rf-auth-showcase" aria-label="RideFlow rider onboarding highlights">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <RideFlowLogo variant="full" size="md" />
+            <h2>One account for Bike, Cab &amp; Bus travel</h2>
+            <p className="muted-text">
+              Join RideFlow as a Rider to book local two-wheelers, city cabs, and intercity bus
+              seats from one clean dashboard.
+            </p>
           </div>
 
-          <div className="field">
-            <label htmlFor="reg-email">Email</label>
-            <input
-              id="reg-email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={form.email}
-              onChange={handleChange}
-              disabled={submitting}
-              required
-            />
+          <IndiaMobilityMap compact />
+
+          <ul className="rf-auth-highlights">
+            <li>
+              <span className="rf-check-badge" aria-hidden="true">
+                &#10003;
+              </span>
+              <span>Public signup registers a verified-ready Rider account</span>
+            </li>
+            <li>
+              <span className="rf-check-badge" aria-hidden="true">
+                &#10003;
+              </span>
+              <span>Apply to become a Driver or Bus Operator after creating your account</span>
+            </li>
+          </ul>
+        </aside>
+
+        <section className="rf-auth-card" aria-labelledby="register-heading">
+          <div>
+            <span className="eyebrow">RideFlow Rider Registration</span>
+            <h1 id="register-heading">Create Account</h1>
+            <p className="muted-text">
+              New accounts begin with a <strong>Rider</strong> profile for local rides and bus
+              ticket reservations.
+            </p>
           </div>
 
-          <div className="field">
-            <label htmlFor="reg-phone">Phone Number</label>
-            <input
-              id="reg-phone"
-              name="phone"
-              type="tel"
-              autoComplete="tel"
-              placeholder="+919876543210"
-              value={form.phone}
-              onChange={handleChange}
-              disabled={submitting}
-              required
-            />
+          {error && (
+            <div className="alert alert-error" role="alert">
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="alert alert-success" role="status">
+              {success}
+            </div>
+          )}
+
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
+            <div className="field">
+              <label htmlFor="reg-name">Full Name</label>
+              <input
+                id="reg-name"
+                name="name"
+                type="text"
+                autoComplete="name"
+                placeholder="Aarav Sharma"
+                value={form.name}
+                onChange={handleChange}
+                disabled={submitting}
+                aria-invalid={Boolean(fieldErrors.name)}
+                required
+              />
+              {fieldErrors.name && <span className="field-error">{fieldErrors.name}</span>}
+            </div>
+
+            <div className="coord-row">
+              <div className="field">
+                <label htmlFor="reg-email">Email Address</label>
+                <input
+                  id="reg-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={form.email}
+                  onChange={handleChange}
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  required
+                />
+                {fieldErrors.email && <span className="field-error">{fieldErrors.email}</span>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="reg-phone">Mobile Number</label>
+                <input
+                  id="reg-phone"
+                  name="phone"
+                  type="tel"
+                  autoComplete="tel"
+                  placeholder="+919876543210"
+                  value={form.phone}
+                  onChange={handleChange}
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  required
+                />
+                {fieldErrors.phone && <span className="field-error">{fieldErrors.phone}</span>}
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="reg-password">Password</label>
+              <div className="rf-input-wrap">
+                <input
+                  id="reg-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="Minimum 8 characters"
+                  value={form.password}
+                  onChange={handleChange}
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="rf-password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  disabled={submitting}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
+            </div>
+
+            <div className="field">
+              <label htmlFor="reg-confirm">Confirm Password</label>
+              <div className="rf-input-wrap">
+                <input
+                  id="reg-confirm"
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="Re-enter your password"
+                  value={form.confirmPassword}
+                  onChange={handleChange}
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.confirmPassword)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="rf-password-toggle"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  aria-pressed={showConfirmPassword}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  disabled={submitting}
+                >
+                  {showConfirmPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              {fieldErrors.confirmPassword && (
+                <span className="field-error">{fieldErrors.confirmPassword}</span>
+              )}
+            </div>
+
+            <button type="submit" className="primary-button full-width" disabled={submitting}>
+              {submitting ? 'Creating account...' : 'Create Account'}
+            </button>
+          </form>
+
+          <div className="rf-role-note">
+            Drivers and Bus Operators submit verification applications after signing up as a Rider.
+            Admin access is restricted to authorized accounts only.
           </div>
 
-          <div className="field">
-            <label htmlFor="reg-password">Password</label>
-            <input
-              id="reg-password"
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              placeholder="Minimum 8 characters"
-              value={form.password}
-              onChange={handleChange}
-              disabled={submitting}
-              required
-            />
+          <div className="rf-auth-links">
+            <p className="auth-footer">
+              Already have an account? <Link to="/login">Sign in</Link>
+            </p>
           </div>
-
-          <div className="field">
-            <label htmlFor="reg-confirm">Confirm Password</label>
-            <input
-              id="reg-confirm"
-              name="confirmPassword"
-              type="password"
-              autoComplete="new-password"
-              placeholder="Re-enter your password"
-              value={form.confirmPassword}
-              onChange={handleChange}
-              disabled={submitting}
-              required
-            />
-          </div>
-
-          <button type="submit" className="primary-button full-width" disabled={submitting}>
-            {submitting ? 'Creating account...' : 'Create Rider Account'}
-          </button>
-        </form>
-
-        <p className="auth-footer">
-          Already have an account? <Link to="/login">Sign in</Link>
-        </p>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

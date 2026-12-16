@@ -34,3 +34,10 @@ export async function getMyRides({ page = 1, limit = 5, signal } = {}) {
     signal,
   });
 }
+
+export async function cancelRideByRider(rideId, reason = 'Cancelled by rider') {
+  return apiRequest(`/rides/${rideId}/cancel`, {
+    method: 'PATCH',
+    body: { reason },
+  });
+}

@@ -22,27 +22,46 @@ function verifyAuthToken(token) {
   return jwt.verify(token, getJwtSecret());
 }
 
+/**
+ * Checks whether a JWT was minted before the user's most recent password change.
+ */
+function isTokenIssuedBeforePasswordChange(user, decoded) {
+  if (!user?.passwordChangedAt || !decoded?.iat) return false;
+  const changedAtSec = Math.floor(new Date(user.passwordChangedAt).getTime() / 1000);
+  return decoded.iat < changedAtSec;
+}
+
 function generateCsrfToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-function getAuthCookieOptions() {
+function resolveCookieSecurityPolicy() {
   const isProd = process.env.NODE_ENV === 'production';
+  const isCrossSite = process.env.COOKIE_CROSS_SITE === 'true';
+  const clientUsesHttps = /^https:\/\//i.test(process.env.CLIENT_URL || '');
+  const secure =
+    process.env.COOKIE_SECURE === 'true' || isCrossSite || (isProd && clientUsesHttps);
+  const sameSite = isCrossSite ? 'none' : 'lax';
+  return { secure, sameSite };
+}
+
+function getAuthCookieOptions() {
+  const { secure, sameSite } = resolveCookieSecurityPolicy();
   return {
     httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    secure,
+    sameSite,
     path: '/',
     maxAge: ONE_DAY_MS,
   };
 }
 
 function getCsrfCookieOptions() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const { secure, sameSite } = resolveCookieSecurityPolicy();
   return {
     httpOnly: false,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    secure,
+    sameSite,
     path: '/',
     maxAge: ONE_DAY_MS,
   };
@@ -51,7 +70,9 @@ function getCsrfCookieOptions() {
 module.exports = {
   signAuthToken,
   verifyAuthToken,
+  isTokenIssuedBeforePasswordChange,
   generateCsrfToken,
+  resolveCookieSecurityPolicy,
   getAuthCookieOptions,
   getCsrfCookieOptions,
 };

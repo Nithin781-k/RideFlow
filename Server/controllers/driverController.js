@@ -1,4 +1,5 @@
 const driverService = require('../services/driverService');
+const rideLocationService = require('../services/rideLocationService');
 
 /**
  * POST /api/driver/apply
@@ -41,8 +42,37 @@ async function updateAvailability(req, res) {
   });
 }
 
+/**
+ * GET /api/driver/metrics
+ */
+async function getMetrics(req, res) {
+  const metrics = await driverService.getDriverPerformanceMetrics(req.user._id);
+
+  res.status(200).json({
+    success: true,
+    data: metrics,
+  });
+}
+
+/**
+ * PATCH /api/driver/location
+ */
+async function updateLocation(req, res) {
+  const result = await rideLocationService.updateActiveRideDriverLocation(
+    req.user._id,
+    req.body
+  );
+
+  res.status(200).json({
+    success: true,
+    data: result,
+  });
+}
+
 module.exports = {
   apply,
   getMyProfile,
   updateAvailability,
+  getMetrics,
+  updateLocation,
 };

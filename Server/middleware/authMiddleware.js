@@ -1,6 +1,9 @@
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
-const { verifyAuthToken } = require('../utils/jwt');
+const {
+  verifyAuthToken,
+  isTokenIssuedBeforePasswordChange,
+} = require('../utils/jwt');
 const { AUTH_COOKIE_NAME } = require('../config/constants');
 
 /**
@@ -27,6 +30,10 @@ async function protect(req, _res, next) {
 
   if (!user.isActive) {
     return next(new AppError('User account is suspended', 403));
+  }
+
+  if (isTokenIssuedBeforePasswordChange(user, decoded)) {
+    return next(new AppError('Session invalidated after password change. Please sign in again.', 401));
   }
 
   req.user = user;

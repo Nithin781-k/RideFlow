@@ -55,3 +55,23 @@ export async function updateDriverRideStatus(rideId, { status, cancellationReaso
     body: cancellationReason ? { status, cancellationReason } : { status },
   });
 }
+
+export async function getDriverMetrics(signal) {
+  return apiRequest('/driver/metrics', {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function updateDriverLocationRest({ rideId, lat, lng, heading, recordedAt }) {
+  return apiRequest('/driver/location', {
+    method: 'PATCH',
+    body: {
+      rideId,
+      lat,
+      lng,
+      ...(heading !== undefined && heading !== null ? { heading } : {}),
+      ...(recordedAt !== undefined ? { recordedAt } : {}),
+    },
+  });
+}

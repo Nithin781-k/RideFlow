@@ -4,7 +4,9 @@ const {
   generateCsrfToken,
   getAuthCookieOptions,
   getCsrfCookieOptions,
+  verifyAuthToken,
 } = require('../utils/jwt');
+const { disconnectUserSockets } = require('../services/socketService');
 
 function setSessionCookies(res, token, csrfToken) {
   res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
@@ -56,7 +58,18 @@ async function login(req, res) {
 /**
  * POST /api/auth/logout
  */
-function logout(_req, res) {
+function logout(req, res) {
+  const token = req.cookies?.[AUTH_COOKIE_NAME];
+  if (token) {
+    try {
+      const decoded = verifyAuthToken(token);
+      if (decoded?.userId) {
+        disconnectUserSockets(decoded.userId);
+      }
+    } catch {
+      // Ignore expired/invalid cookie during logout
+    }
+  }
   clearSessionCookies(res);
 
   res.status(200).json({

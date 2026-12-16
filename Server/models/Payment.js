@@ -2,8 +2,10 @@ const mongoose = require('mongoose');
 const {
   CURRENCY,
   PAYMENT_BOOKING_TYPES,
+  PAYMENT_GATEWAYS,
   PAYMENT_METHODS,
   PAYMENT_STATUS,
+  REFUND_STATUS,
 } = require('../config/constants');
 
 const paymentSchema = new mongoose.Schema(
@@ -36,6 +38,11 @@ const paymentSchema = new mongoose.Schema(
       required: [true, 'Payment amount is required'],
       min: [0, 'Payment amount cannot be negative'],
     },
+    amountPaise: {
+      type: Number,
+      min: [0, 'Amount in paise cannot be negative'],
+      default: null,
+    },
     currency: {
       type: String,
       default: CURRENCY,
@@ -50,6 +57,18 @@ const paymentSchema = new mongoose.Schema(
         message: 'Payment method {VALUE} is not supported',
       },
     },
+    gateway: {
+      type: String,
+      enum: {
+        values: Object.values(PAYMENT_GATEWAYS),
+        message: 'Payment gateway {VALUE} is not supported',
+      },
+      default: PAYMENT_GATEWAYS.NONE,
+    },
+    gatewayVerified: {
+      type: Boolean,
+      default: false,
+    },
     status: {
       type: String,
       required: true,
@@ -58,6 +77,37 @@ const paymentSchema = new mongoose.Schema(
         message: 'Payment status {VALUE} is not supported',
       },
       default: PAYMENT_STATUS.PENDING,
+    },
+    razorpayOrderId: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    razorpayPaymentId: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    razorpaySignatureVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    webhookVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    refundStatus: {
+      type: String,
+      enum: {
+        values: Object.values(REFUND_STATUS),
+        message: 'Refund status {VALUE} is not supported',
+      },
+      default: REFUND_STATUS.NONE,
+    },
+    razorpayRefundId: {
+      type: String,
+      trim: true,
+      default: undefined,
     },
     transactionRef: {
       type: String,
@@ -71,6 +121,11 @@ const paymentSchema = new mongoose.Schema(
       trim: true,
       maxlength: [300, 'Failure reason cannot exceed 300 characters'],
       default: null,
+    },
+    metadata: {
+      verifiedVia: { type: String, trim: true, default: null },
+      paymentMethodDetail: { type: String, trim: true, default: null },
+      webhookEventId: { type: String, trim: true, default: null },
     },
     paidAt: {
       type: Date,
@@ -87,9 +142,34 @@ const paymentSchema = new mongoose.Schema(
 );
 
 paymentSchema.index({ payerId: 1, createdAt: -1 });
-paymentSchema.index({ rideId: 1 });
-paymentSchema.index({ busBookingId: 1 });
-paymentSchema.index({ status: 1 });
+paymentSchema.index({ rideId: 1, createdAt: -1 });
+paymentSchema.index({ busBookingId: 1, createdAt: -1 });
+paymentSchema.index({ status: 1, method: 1 });
+paymentSchema.index({ razorpayOrderId: 1 }, { unique: true, sparse: true });
+paymentSchema.index({ razorpayPaymentId: 1 }, { unique: true, sparse: true });
+paymentSchema.index({ razorpayRefundId: 1 }, { unique: true, sparse: true });
+paymentSchema.index(
+  { rideId: 1 },
+  {
+    unique: true,
+    name: 'uniq_paid_ride_payment',
+    partialFilterExpression: {
+      bookingType: PAYMENT_BOOKING_TYPES.RIDE,
+      status: PAYMENT_STATUS.PAID,
+    },
+  }
+);
+paymentSchema.index(
+  { busBookingId: 1 },
+  {
+    unique: true,
+    name: 'uniq_paid_bus_booking_payment',
+    partialFilterExpression: {
+      bookingType: PAYMENT_BOOKING_TYPES.BUS_BOOKING,
+      status: PAYMENT_STATUS.PAID,
+    },
+  }
+);
 
 // Enforce XOR relationship: payment must reference rideId OR busBookingId matching bookingType
 paymentSchema.pre('validate', function () {

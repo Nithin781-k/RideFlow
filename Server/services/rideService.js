@@ -2,9 +2,29 @@ const mongoose = require('mongoose');
 const Ride = require('../models/Ride');
 const Vehicle = require('../models/Vehicle');
 const DriverProfile = require('../models/DriverProfile');
+const Review = require('../models/Review');
 const AppError = require('../utils/AppError');
-const { CURRENCY, RIDE_STATUS } = require('../config/constants');
+const {
+  CURRENCY,
+  NOTIFICATION_ENTITY_TYPES,
+  NOTIFICATION_TYPES,
+  PAYMENT_BOOKING_TYPES,
+  RIDER_CANCELLABLE_RIDE_STATUSES,
+  RIDE_STATUS,
+} = require('../config/constants');
 const { calculateRideFare } = require('./fareService');
+const { emitNotificationSafe } = require('./notificationService');
+const { getLatestPaymentMapForTargets } = require('./paymentService');
+const {
+  emitRideCancelled,
+  emitRideStatusUpdate,
+  terminateRideRoom,
+} = require('./socketService');
+const {
+  clearDriverLiveLocation,
+  buildActiveRideEtaSnapshot,
+} = require('./rideLocationService');
+const { extractDriverCoordinates } = require('../utils/eta');
 
 const ACTIVE_RIDE_STATUSES = [
   RIDE_STATUS.ACCEPTED,
@@ -36,11 +56,19 @@ function formatSafeRide(ride) {
       ? { id: ride.driverId._id, name: ride.driverId.name }
       : null;
 
+  const driverRating =
+    ride.driverId && typeof ride.driverId === 'object' && ride.driverId.ratingAverage !== undefined
+      ? {
+          ratingAverage: ride.driverId.ratingAverage,
+          ratingCount: ride.driverId.ratingCount || 0,
+        }
+      : null;
+
   return {
     id: ride._id,
     riderId: ride.riderId,
     driverId: populatedDriver ? populatedDriver.id : ride.driverId,
-    driver: populatedDriver,
+    driver: populatedDriver ? { ...populatedDriver, ...(driverRating || {}) } : null,
     vehicleId:
       ride.vehicleId && typeof ride.vehicleId === 'object' && ride.vehicleId._id
         ? ride.vehicleId._id
@@ -156,8 +184,73 @@ async function getRiderRides(riderId, { page = 1, limit = 10 }) {
     Ride.countDocuments({ riderId }),
   ]);
 
+  const rideIds = rides.map((r) => r._id);
+  const driverIds = [
+    ...new Set(
+      rides
+        .map((r) => (r.driverId && r.driverId._id ? r.driverId._id : r.driverId))
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+
+  const canQueryReviews =
+    rideIds.length > 0 &&
+    (mongoose.connection.readyState === 1 || Review.find !== mongoose.Model.find);
+  const canQueryProfiles =
+    driverIds.length > 0 &&
+    (mongoose.connection.readyState === 1 || DriverProfile.find !== mongoose.Model.find);
+
+  const [reviewDocs, driverProfiles, paymentByRideId] = await Promise.all([
+    canQueryReviews
+      ? Review.find({ rideId: { $in: rideIds } }).select('rideId rating comment createdAt')
+      : Promise.resolve([]),
+    canQueryProfiles
+      ? DriverProfile.find({ userId: { $in: driverIds } }).select(
+          'userId ratingAverage ratingCount currentLocation locationHeading locationUpdatedAt'
+        )
+      : Promise.resolve([]),
+    getLatestPaymentMapForTargets(PAYMENT_BOOKING_TYPES.RIDE, rideIds),
+  ]);
+
+  const reviewByRideId = new Map(reviewDocs.map((rev) => [String(rev.rideId), rev]));
+  const profileByUserId = new Map(driverProfiles.map((dp) => [String(dp.userId), dp]));
+
+  const formattedRides = rides.map((ride) => {
+    const base = formatSafeRide(ride);
+    const dId = base.driverId ? String(base.driverId) : null;
+    const dp = dId ? profileByUserId.get(dId) : null;
+    const rev = reviewByRideId.get(String(ride._id));
+
+    // Only expose live driver coordinates / pickup ETA during active trip states
+    const isActiveForEta = ACTIVE_RIDE_STATUSES.includes(base.status);
+    const driverLoc = isActiveForEta && dp ? extractDriverCoordinates(dp) : null;
+    const pickupEta = isActiveForEta ? buildActiveRideEtaSnapshot(ride, driverLoc) : null;
+
+    return {
+      ...base,
+      pickupEta,
+      payment: paymentByRideId.get(String(ride._id)) || null,
+      driver: base.driver
+        ? {
+            ...base.driver,
+            ratingAverage: dp ? dp.ratingAverage || 0 : base.driver.ratingAverage ?? null,
+            ratingCount: dp ? dp.ratingCount || 0 : base.driver.ratingCount ?? 0,
+          }
+        : null,
+      review: rev
+        ? {
+            id: rev._id,
+            rating: rev.rating,
+            comment: rev.comment || '',
+            createdAt: rev.createdAt,
+          }
+        : null,
+    };
+  });
+
   return {
-    rides: rides.map(formatSafeRide),
+    rides: formattedRides,
     pagination: {
       page,
       limit,
@@ -223,9 +316,17 @@ async function getDriverRides(driverUserId, { page = 1, limit = 10 }) {
     Ride.countDocuments({ driverId: driverUserId }),
   ]);
 
+  const paymentByRideId = await getLatestPaymentMapForTargets(
+    PAYMENT_BOOKING_TYPES.RIDE,
+    rides.map((r) => r._id)
+  );
+
   return {
     activeRide: activeRideDoc ? formatDriverRide(activeRideDoc) : null,
-    rides: rides.map(formatDriverRide),
+    rides: rides.map((r) => ({
+      ...formatDriverRide(r),
+      payment: paymentByRideId.get(String(r._id)) || null,
+    })),
     pagination: {
       page,
       limit,
@@ -274,29 +375,58 @@ async function acceptRideRequest(driverUserId, rideId) {
     );
   }
 
-  // Atomic conditional update ensures only one driver can accept a requested ride
-  const acceptedRide = await Ride.findOneAndUpdate(
-    {
-      _id: rideId,
-      status: RIDE_STATUS.REQUESTED,
-      driverId: null,
-    },
-    {
-      $set: {
-        driverId: driverUserId,
-        vehicleId: matchingVehicle._id,
-        status: RIDE_STATUS.ACCEPTED,
-        acceptedAt: new Date(),
+  // Atomic conditional update + DB partial unique index (`uniq_active_driver_ride`)
+  // ensure at most one driver per ride AND at most one active ride per driver concurrently
+  let acceptedRide;
+  try {
+    acceptedRide = await Ride.findOneAndUpdate(
+      {
+        _id: rideId,
+        status: RIDE_STATUS.REQUESTED,
+        driverId: null,
       },
-    },
-    { new: true }
-  )
-    .populate('riderId', 'name')
-    .populate('vehicleId', 'vehicleType make model color plateNumber');
+      {
+        $set: {
+          driverId: driverUserId,
+          vehicleId: matchingVehicle._id,
+          status: RIDE_STATUS.ACCEPTED,
+          acceptedAt: new Date(),
+        },
+      },
+      { new: true }
+    )
+      .populate('riderId', 'name')
+      .populate('vehicleId', 'vehicleType make model color plateNumber');
+  } catch (err) {
+    if (err && err.code === 11000) {
+      throw new AppError('You already have an active ride in progress', 409);
+    }
+    throw err;
+  }
 
   if (!acceptedRide) {
     throw new AppError('This ride request has already been accepted or is no longer available', 409);
   }
+
+  const rideRecipientId =
+    acceptedRide.riderId && acceptedRide.riderId._id
+      ? acceptedRide.riderId._id
+      : acceptedRide.riderId;
+  await emitNotificationSafe({
+    recipientId: rideRecipientId,
+    type: NOTIFICATION_TYPES.RIDE_ACCEPTED,
+    title: 'Driver Accepted Your Ride',
+    message: `A verified driver accepted your ${acceptedRide.vehicleType} ride request.`,
+    entityType: NOTIFICATION_ENTITY_TYPES.RIDE,
+    entityId: acceptedRide._id,
+    actionPath: '/rider',
+    eventKey: `ride:${String(acceptedRide._id)}:accepted`,
+  });
+
+  emitRideStatusUpdate({
+    ...formatSafeRide(acceptedRide),
+    driver: { id: driverUserId },
+  });
 
   return formatDriverRide(acceptedRide);
 }
@@ -369,7 +499,144 @@ async function updateRideStatusByDriver(
     );
   }
 
-  return formatDriverRide(updatedRide);
+  const riderRecipientId =
+    updatedRide.riderId && updatedRide.riderId._id
+      ? updatedRide.riderId._id
+      : updatedRide.riderId;
+
+  if (nextStatus === RIDE_STATUS.COMPLETED) {
+    await Promise.all([
+      emitNotificationSafe({
+        recipientId: riderRecipientId,
+        type: NOTIFICATION_TYPES.RIDE_COMPLETED,
+        title: 'Ride Completed',
+        message: 'Your ride is complete. You can now rate your driver from your Ride History.',
+        entityType: NOTIFICATION_ENTITY_TYPES.RIDE,
+        entityId: updatedRide._id,
+        actionPath: '/rider',
+        eventKey: `ride:${String(updatedRide._id)}:completed:rider`,
+      }),
+      emitNotificationSafe({
+        recipientId: driverUserId,
+        type: NOTIFICATION_TYPES.RIDE_COMPLETED,
+        title: 'Trip Completed',
+        message: `Completed ${updatedRide.vehicleType} trip recorded (${updatedRide.distanceKm} km).`,
+        entityType: NOTIFICATION_ENTITY_TYPES.RIDE,
+        entityId: updatedRide._id,
+        actionPath: '/driver',
+        eventKey: `ride:${String(updatedRide._id)}:completed:driver`,
+      }),
+    ]);
+  } else {
+    const statusLabelMap = {
+      [RIDE_STATUS.ARRIVED]: 'Driver Has Arrived',
+      [RIDE_STATUS.IN_PROGRESS]: 'Ride Started',
+      [RIDE_STATUS.CANCELLED]: 'Ride Cancelled by Driver',
+    };
+    await emitNotificationSafe({
+      recipientId: riderRecipientId,
+      type: NOTIFICATION_TYPES.RIDE_STATUS_UPDATED,
+      title: statusLabelMap[nextStatus] || 'Ride Status Updated',
+      message: `Your ${updatedRide.vehicleType} ride status changed to ${nextStatus.replace('_', ' ')}.`,
+      entityType: NOTIFICATION_ENTITY_TYPES.RIDE,
+      entityId: updatedRide._id,
+      actionPath: '/rider',
+      eventKey: `ride:${String(updatedRide._id)}:status:${nextStatus}`,
+    });
+  }
+
+  const safeDriverPayload = formatDriverRide(updatedRide);
+  if (nextStatus === RIDE_STATUS.CANCELLED) {
+    await clearDriverLiveLocation(driverUserId);
+    emitRideCancelled({
+      ...safeDriverPayload,
+      riderId: riderRecipientId,
+      driverId: driverUserId,
+    });
+  } else {
+    emitRideStatusUpdate({
+      ...safeDriverPayload,
+      riderId: riderRecipientId,
+      driverId: driverUserId,
+    });
+    if (nextStatus === RIDE_STATUS.COMPLETED) {
+      await clearDriverLiveLocation(driverUserId);
+      terminateRideRoom(updatedRide._id);
+    }
+  }
+
+  return safeDriverPayload;
+}
+
+/**
+ * Allows the owning rider to cancel an eligible ride before the trip is in progress.
+ * Note: Gateway payments/refunds are deferred; preferredPaymentMethod stays recorded without creating fake refunds.
+ */
+async function cancelRideByRider(riderId, rideId, { reason = 'Cancelled by rider' } = {}) {
+  if (!mongoose.isValidObjectId(rideId)) {
+    throw new AppError('Invalid ride ID', 400);
+  }
+
+  const existing = await Ride.findById(rideId);
+  if (!existing) {
+    throw new AppError('Ride not found', 404);
+  }
+
+  if (String(existing.riderId) !== String(riderId)) {
+    throw new AppError('You do not have permission to cancel this ride', 403);
+  }
+
+  if (!RIDER_CANCELLABLE_RIDE_STATUSES.includes(existing.status)) {
+    if (existing.status === RIDE_STATUS.IN_PROGRESS) {
+      throw new AppError('Cannot cancel ride after the trip has started', 409);
+    }
+    throw new AppError(`Cannot cancel a ride with status "${existing.status}"`, 409);
+  }
+
+  const now = new Date();
+  const cancelledRide = await Ride.findOneAndUpdate(
+    {
+      _id: rideId,
+      riderId,
+      status: { $in: RIDER_CANCELLABLE_RIDE_STATUSES },
+    },
+    {
+      $set: {
+        status: RIDE_STATUS.CANCELLED,
+        cancelledBy: 'rider',
+        cancelledAt: now,
+        cancellationReason: reason || 'Cancelled by rider',
+      },
+    },
+    { new: true }
+  )
+    .populate('driverId', 'name')
+    .populate('vehicleId', 'vehicleType make model color plateNumber');
+
+  if (!cancelledRide) {
+    throw new AppError('Ride status changed concurrently; please refresh and try again', 409);
+  }
+
+  const safeRide = formatSafeRide(cancelledRide);
+  const assignedDriverId = safeRide.driverId ? String(safeRide.driverId) : null;
+
+  if (assignedDriverId) {
+    await clearDriverLiveLocation(assignedDriverId);
+    await emitNotificationSafe({
+      recipientId: assignedDriverId,
+      type: NOTIFICATION_TYPES.RIDE_CANCELLED,
+      title: 'Ride Cancelled by Rider',
+      message: `Your assigned ${safeRide.vehicleType} ride was cancelled by the rider.`,
+      entityType: NOTIFICATION_ENTITY_TYPES.RIDE,
+      entityId: safeRide.id,
+      actionPath: '/driver',
+      eventKey: `ride:${String(safeRide.id)}:cancelled:driver`,
+    });
+  }
+
+  emitRideCancelled(safeRide);
+
+  return safeRide;
 }
 
 module.exports = {
@@ -382,4 +649,5 @@ module.exports = {
   getDriverRides,
   acceptRideRequest,
   updateRideStatusByDriver,
+  cancelRideByRider,
 };

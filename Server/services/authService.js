@@ -44,7 +44,7 @@ async function registerUser({ name, email, phone, password, role }) {
 /**
  * Verifies user credentials, rejects suspended accounts, and issues JWT + CSRF tokens.
  */
-async function loginUser({ email, password }) {
+async function loginUser({ email, password, loginType }) {
   const user = await User.findOne({ email }).select('+passwordHash');
 
   const isPasswordValid = user ? await user.comparePassword(password) : false;
@@ -54,6 +54,13 @@ async function loginUser({ email, password }) {
 
   if (!user.isActive) {
     throw new AppError('Your account has been suspended', 403);
+  }
+
+  if (loginType === 'admin' && user.role !== ROLES.ADMIN) {
+    throw new AppError(
+      'This login portal is restricted to existing Admin accounts. Please use User Login.',
+      403
+    );
   }
 
   const token = signAuthToken({

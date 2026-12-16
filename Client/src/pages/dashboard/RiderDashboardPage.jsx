@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { useSocket } from '../../hooks/useSocket';
 import { ROLE_LABELS } from '../../utils/constants';
 import { createRide, estimateRideFare, getMyRides } from '../../services/rideService';
+import { BusBookingWorkflow } from '../../components/bus/BusBookingWorkflow';
+import { RideReviewCard } from '../../components/reviews/RideReviewCard';
+import { ActiveRideLivePanel } from '../../components/rides/ActiveRideLivePanel';
+import { MyPaymentsSection } from '../../components/payments/MyPaymentsSection';
+import {
+  createRazorpayOrder,
+  recordRazorpayFailure,
+  verifyRazorpayPayment,
+} from '../../services/paymentService';
+import { openRazorpayCheckout } from '../../utils/razorpayCheckout';
 
 const VEHICLE_OPTIONS = [
   { value: 'bike', label: 'Bike', hint: 'Quick solo ride' },
@@ -42,12 +53,14 @@ function formatInr(amount) {
 
 export function RiderDashboardPage() {
   const { user, logout, refreshUser } = useAuth();
+  const { socket, connected } = useSocket();
   const navigate = useNavigate();
 
+  const [activeServiceTab, setActiveServiceTab] = useState('rides');
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionNote, setSessionNote] = useState('');
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     pickupAddress: '',
     pickupLat: '',
     pickupLng: '',
@@ -55,14 +68,18 @@ export function RiderDashboardPage() {
     dropoffLat: '',
     dropoffLng: '',
     vehicleType: 'auto',
-    preferredPaymentMethod: 'cash',
-  });
+    preferredPaymentMethod:
+      user?.preferences?.defaultPaymentMethod === 'razorpay' ? 'razorpay' : 'cash',
+  }));
 
   const [estimating, setEstimating] = useState(false);
   const [booking, setBooking] = useState(false);
+  const [payingRideId, setPayingRideId] = useState('');
+  const [ridePaymentError, setRidePaymentError] = useState('');
   const [formError, setFormError] = useState('');
   const [estimate, setEstimate] = useState(null);
   const [createdRide, setCreatedRide] = useState(null);
+  const [rideActionMessage, setRideActionMessage] = useState('');
 
   const [page, setPage] = useState(1);
   const [ridesState, setRidesState] = useState({
@@ -109,11 +126,25 @@ export function RiderDashboardPage() {
 
   useEffect(() => {
     if (!hasActiveRide) return undefined;
+    const intervalMs = connected ? 30000 : 15000;
     const timer = setInterval(() => {
       loadRides(page);
-    }, 15000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [hasActiveRide, page, loadRides]);
+  }, [hasActiveRide, connected, page, loadRides]);
+
+  useEffect(() => {
+    if (!socket || !connected) return undefined;
+    const handleSync = () => {
+      loadRides(page);
+    };
+    socket.on('ride:status_updated', handleSync);
+    socket.on('ride:cancelled', handleSync);
+    return () => {
+      socket.off('ride:status_updated', handleSync);
+      socket.off('ride:cancelled', handleSync);
+    };
+  }, [socket, connected, page, loadRides]);
 
   const handleLogout = async () => {
     setSessionBusy(true);
@@ -270,6 +301,72 @@ export function RiderDashboardPage() {
     }
   };
 
+  const handlePayRideWithRazorpay = async (ride) => {
+    if (payingRideId) return;
+    setPayingRideId(ride.id);
+    setRidePaymentError('');
+    setRideActionMessage('');
+
+    try {
+      const orderRes = await createRazorpayOrder({
+        bookingType: 'ride',
+        bookingId: ride.id,
+      });
+      const order = orderRes?.data?.order;
+      if (!order) {
+        throw new Error('Unable to create Razorpay order for this ride.');
+      }
+
+      setRideActionMessage('Opening Razorpay checkout for completed ride...');
+
+      await openRazorpayCheckout({
+        order,
+        prefill: {
+          name: user?.name || '',
+          email: user?.email || '',
+          contact: user?.phone || '',
+        },
+        onVerifiedPayload: async (payload) => {
+          try {
+            setRideActionMessage('Verifying Razorpay payment with RideFlow server...');
+            const verifyRes = await verifyRazorpayPayment(payload);
+            const verifiedPay = verifyRes?.data?.payment;
+            setRideActionMessage(
+              `Ride payment verified (${verifiedPay?.razorpayPaymentId || ''}).`
+            );
+          } catch (verifyErr) {
+            setRideActionMessage('');
+            setRidePaymentError(verifyErr.message || 'Ride payment verification failed.');
+          } finally {
+            await loadRides(page);
+            setPayingRideId('');
+          }
+        },
+        onFailed: async (failure) => {
+          try {
+            await recordRazorpayFailure(failure);
+          } catch {
+            // Keep UI state consistent
+          }
+          setRideActionMessage('');
+          setRidePaymentError(failure.reason || 'Razorpay payment failed. Please retry.');
+          await loadRides(page);
+          setPayingRideId('');
+        },
+        onDismiss: () => {
+          setRideActionMessage('');
+          setRidePaymentError('Checkout closed before ride payment was completed.');
+          setPayingRideId('');
+        },
+      });
+    } catch (err) {
+      setRideActionMessage('');
+      setRidePaymentError(err.message || 'Could not initiate ride payment.');
+      await loadRides(page);
+      setPayingRideId('');
+    }
+  };
+
   const isFormBusy = estimating || booking;
 
   return (
@@ -288,6 +385,9 @@ export function RiderDashboardPage() {
             <div className="action-row">
               <Link to="/driver/apply" className="secondary-button small">
                 Become a Driver
+              </Link>
+              <Link to="/operator/apply" className="secondary-button small">
+                Become Bus Operator
               </Link>
               <button
                 type="button"
@@ -313,8 +413,42 @@ export function RiderDashboardPage() {
               {sessionNote}
             </div>
           )}
+
+          <div className="preset-row">
+            <button
+              type="button"
+              className={
+                activeServiceTab === 'rides' ? 'primary-button small' : 'secondary-button small'
+              }
+              onClick={() => setActiveServiceTab('rides')}
+            >
+              Local Ride Booking
+            </button>
+            <button
+              type="button"
+              className={
+                activeServiceTab === 'buses' ? 'primary-button small' : 'secondary-button small'
+              }
+              onClick={() => setActiveServiceTab('buses')}
+            >
+              Bus Tickets &amp; Bookings
+            </button>
+            <button
+              type="button"
+              className={
+                activeServiceTab === 'payments' ? 'primary-button small' : 'secondary-button small'
+              }
+              onClick={() => setActiveServiceTab('payments')}
+            >
+              My Payments
+            </button>
+          </div>
         </section>
 
+        {activeServiceTab === 'buses' && <BusBookingWorkflow />}
+        {activeServiceTab === 'payments' && <MyPaymentsSection />}
+
+        {activeServiceTab === 'rides' && (
         <div className="dashboard-grid">
           <section className="panel" aria-labelledby="book-ride-heading">
             <span className="eyebrow">Local Ride Booking</span>
@@ -480,7 +614,7 @@ export function RiderDashboardPage() {
                   disabled={isFormBusy}
                 >
                   <option value="cash">Cash</option>
-                  <option value="simulated_online">Simulated Online</option>
+                  <option value="razorpay">Online (Razorpay)</option>
                 </select>
               </div>
 
@@ -566,6 +700,17 @@ export function RiderDashboardPage() {
               </button>
             </div>
 
+            {ridePaymentError && (
+              <div className="alert alert-error" role="alert">
+                {ridePaymentError}
+              </div>
+            )}
+            {rideActionMessage && (
+              <div className="alert alert-success" role="status">
+                {rideActionMessage}
+              </div>
+            )}
+
             {ridesState.loading && (
               <div className="status-box status-loading">
                 <strong>Loading your rides...</strong>
@@ -604,6 +749,12 @@ export function RiderDashboardPage() {
                     {ride.driver && (
                       <p className="ride-route">
                         <strong>Driver:</strong> {ride.driver.name}
+                        {ride.driver.ratingCount > 0 && (
+                          <span className="rating-badge">
+                            {' '}
+                            ★ {Number(ride.driver.ratingAverage).toFixed(2)} ({ride.driver.ratingCount})
+                          </span>
+                        )}
                         {ride.vehicle
                           ? ` • ${ride.vehicle.make} ${ride.vehicle.model} (${ride.vehicle.color}) • ${ride.vehicle.plateNumber}`
                           : ''}
@@ -611,10 +762,85 @@ export function RiderDashboardPage() {
                     )}
                     <div className="ride-meta">
                       <span>{ride.distanceKm} km</span>
-                      <strong>{formatInr(ride.estimatedFare)}</strong>
-                      <span>{ride.preferredPaymentMethod}</span>
+                      <strong>{formatInr(ride.finalFare ?? ride.estimatedFare)}</strong>
+                      <span>Method: {ride.preferredPaymentMethod}</span>
+                      {ride.status === 'completed' && (
+                        <span>
+                          Payment:{' '}
+                          <strong>
+                            {ride.payment?.status === 'paid'
+                              ? `Paid (${ride.payment.gatewayVerified ? 'Razorpay Verified' : 'Cash'})`
+                              : ride.payment?.status || 'unpaid'}
+                          </strong>
+                          {ride.payment?.razorpayPaymentId
+                            ? ` • ${ride.payment.razorpayPaymentId}`
+                            : ''}
+                        </span>
+                      )}
                       <span>{new Date(ride.createdAt).toLocaleString()}</span>
                     </div>
+                    {ride.status === 'completed' &&
+                      !['paid', 'refunded'].includes(ride.payment?.status) && (
+                        <div className="action-row">
+                          <button
+                            type="button"
+                            className="primary-button small"
+                            onClick={() => handlePayRideWithRazorpay(ride)}
+                            disabled={payingRideId === ride.id}
+                          >
+                            {payingRideId === ride.id
+                              ? 'Opening Checkout...'
+                              : ride.payment?.status === 'failed'
+                                ? 'Retry Razorpay Payment'
+                                : 'Pay with Razorpay'}
+                          </button>
+                        </div>
+                      )}
+                    {['requested', 'accepted', 'arrived', 'in_progress'].includes(ride.status) && (
+                      <ActiveRideLivePanel
+                        ride={ride}
+                        onRideUpdated={(msg) => {
+                          if (typeof msg === 'string' && msg) setRideActionMessage(msg);
+                          loadRides(page);
+                        }}
+                      />
+                    )}
+                    <RideReviewCard
+                      ride={ride}
+                      onSubmitted={(reviewedRideId, result) => {
+                        setRidesState((prev) => ({
+                          ...prev,
+                          rides: prev.rides.map((item) => {
+                            if (item.id === reviewedRideId) {
+                              return {
+                                ...item,
+                                review: result?.review || { rating: 5, comment: '' },
+                                driver: item.driver
+                                  ? {
+                                      ...item.driver,
+                                      ...(result?.driverRating || {}),
+                                    }
+                                  : item.driver,
+                              };
+                            }
+                            if (
+                              item.driver &&
+                              result?.review?.driverUserId &&
+                              String(item.driver.id) === String(result.review.driverUserId)
+                            ) {
+                              return {
+                                ...item,
+                                driver: {
+                                  ...item.driver,
+                                  ...(result?.driverRating || {}),
+                                },
+                              };
+                            }
+                            return item;
+                          }),
+                        }));
+                      }}
+                    />
                   </li>
                 ))}
               </ul>
@@ -645,6 +871,7 @@ export function RiderDashboardPage() {
             )}
           </section>
         </div>
+        )}
       </div>
     </main>
   );

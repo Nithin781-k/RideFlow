@@ -7,6 +7,7 @@ const { validate } = require('../middleware/validateMiddleware');
 const {
   driverApplicationSchema,
   driverAvailabilitySchema,
+  driverLocationUpdateSchema,
 } = require('../utils/validators');
 const { ROLES } = require('../config/constants');
 
@@ -15,7 +16,7 @@ const router = express.Router();
 router.post(
   '/apply',
   protect,
-  authorize(ROLES.RIDER, ROLES.DRIVER),
+  authorize(ROLES.RIDER),
   csrfProtect,
   validate(driverApplicationSchema),
   driverController.apply
@@ -36,6 +37,24 @@ router.patch(
   csrfProtect,
   validate(driverAvailabilitySchema),
   driverController.updateAvailability
+);
+
+router.get(
+  '/metrics',
+  protect,
+  authorize(ROLES.DRIVER),
+  requireVerifiedDriver,
+  driverController.getMetrics
+);
+
+router.patch(
+  '/location',
+  protect,
+  authorize(ROLES.DRIVER),
+  requireVerifiedDriver,
+  csrfProtect,
+  validate(driverLocationUpdateSchema),
+  driverController.updateLocation
 );
 
 module.exports = router;

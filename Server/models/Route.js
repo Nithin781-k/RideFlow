@@ -73,6 +73,13 @@ const routeSchema = new mongoose.Schema(
 );
 
 routeSchema.index({ originCity: 1, destinationCity: 1, isActive: 1 });
+routeSchema.index(
+  { isActive: 1, originCity: 1, destinationCity: 1 },
+  {
+    name: 'route_city_ci_lookup',
+    collation: { locale: 'en', strength: 2 },
+  }
+);
 routeSchema.index({ operatorId: 1 });
 
 routeSchema.pre('validate', function () {

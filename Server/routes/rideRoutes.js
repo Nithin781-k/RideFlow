@@ -9,6 +9,7 @@ const {
   createRideSchema,
   myRidesQuerySchema,
   driverRideStatusSchema,
+  riderCancelRideSchema,
 } = require('../utils/validators');
 const { ROLES } = require('../config/constants');
 
@@ -39,6 +40,15 @@ router.get(
   authorize(ROLES.RIDER),
   validate(myRidesQuerySchema, 'query'),
   rideController.getMyRides
+);
+
+router.patch(
+  '/:id/cancel',
+  protect,
+  authorize(ROLES.RIDER),
+  csrfProtect,
+  validate(riderCancelRideSchema),
+  rideController.cancelMyRide
 );
 
 // Verified driver endpoints

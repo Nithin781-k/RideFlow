@@ -126,6 +126,19 @@ const rideSchema = new mongoose.Schema(
 
 rideSchema.index({ status: 1, vehicleType: 1, createdAt: -1 });
 rideSchema.index({ riderId: 1, createdAt: -1 });
-rideSchema.index({ driverId: 1, status: 1 });
+rideSchema.index({ driverId: 1, status: 1, completedAt: -1 });
+rideSchema.index(
+  { driverId: 1 },
+  {
+    unique: true,
+    name: 'uniq_active_driver_ride',
+    partialFilterExpression: {
+      driverId: { $type: 'objectId' },
+      status: {
+        $in: [RIDE_STATUS.ACCEPTED, RIDE_STATUS.ARRIVED, RIDE_STATUS.IN_PROGRESS],
+      },
+    },
+  }
+);
 
 module.exports = mongoose.model('Ride', rideSchema);

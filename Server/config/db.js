@@ -45,9 +45,21 @@ async function connectDB() {
   }
 
   try {
-    // Development workaround for Windows/Node c-ares falling back to 127.0.0.1 on SRV lookups
-    dns.setServers(['8.8.8.8', '1.1.1.1']);
-    const conn = await mongoose.connect(mongoUri);
+    // Development-only fallback when Windows/Node c-ares resolves strictly to loopback (127.0.0.1/::1)
+    if (process.env.NODE_ENV !== 'production') {
+      const currentDnsServers = dns.getServers();
+      const loopbackOnly =
+        currentDnsServers.length === 0 ||
+        currentDnsServers.every((srv) => srv === '127.0.0.1' || srv === '::1');
+      if (loopbackOnly) {
+        dns.setServers(['8.8.8.8', '1.1.1.1']);
+      }
+    }
+    const conn = await mongoose.connect(mongoUri, {
+      maxPoolSize: 20,
+      serverSelectionTimeoutMS: 10_000,
+      socketTimeoutMS: 45_000,
+    });
     console.log(`MongoDB connected: ${conn.connection.host}`);
     return conn;
   } catch (error) {

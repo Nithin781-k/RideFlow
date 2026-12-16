@@ -8,6 +8,10 @@ const Schedule = require('./Schedule');
 const Ride = require('./Ride');
 const BusBooking = require('./BusBooking');
 const Payment = require('./Payment');
+const Review = require('./Review');
+const Notification = require('./Notification');
+const SupportTicket = require('./SupportTicket');
+const WebhookEvent = require('./WebhookEvent');
 
 module.exports = {
   User,
@@ -20,4 +24,8 @@ module.exports = {
   Ride,
   BusBooking,
   Payment,
+  Review,
+  Notification,
+  SupportTicket,
+  WebhookEvent,
 };

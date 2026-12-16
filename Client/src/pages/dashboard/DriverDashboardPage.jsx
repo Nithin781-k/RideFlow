@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { useSocket } from '../../hooks/useSocket';
 import { ROLE_LABELS } from '../../utils/constants';
 import {
   acceptRideRequest,
@@ -10,6 +11,10 @@ import {
   updateDriverAvailability,
   updateDriverRideStatus,
 } from '../../services/driverService';
+import { getMyDriverReviews } from '../../services/reviewService';
+import { confirmRideCashPayment } from '../../services/paymentService';
+import { DriverPerformanceSection } from '../../components/driver/DriverPerformanceSection';
+import { ActiveDriverLocationPanel } from '../../components/driver/ActiveDriverLocationPanel';
 
 function formatInr(amount) {
   if (typeof amount !== 'number' || Number.isNaN(amount)) return '—';
@@ -22,6 +27,7 @@ function formatInr(amount) {
 
 export function DriverDashboardPage() {
   const { user, logout, refreshUser } = useAuth();
+  const { socket, connected } = useSocket();
   const navigate = useNavigate();
 
   const [profileState, setProfileState] = useState({
@@ -38,10 +44,30 @@ export function DriverDashboardPage() {
     history: [],
     error: '',
   });
+  const [reviewsData, setReviewsData] = useState({
+    loading: false,
+    reviews: [],
+    error: '',
+  });
 
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+
+  const handleConfirmCashPayment = async (rideId) => {
+    setActionBusy(true);
+    setActionError('');
+    setActionMessage('');
+    try {
+      const res = await confirmRideCashPayment(rideId);
+      setActionMessage(res?.message || 'Cash payment collection confirmed.');
+      await loadDriverRides();
+    } catch (err) {
+      setActionError(err.message || 'Unable to confirm cash collection.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const isVerified = profileState.profile?.verificationStatus === 'verified';
 
@@ -71,10 +97,12 @@ export function DriverDashboardPage() {
 
   const loadDriverRides = useCallback(async (signal) => {
     setRidesData((prev) => ({ ...prev, loading: true, error: '' }));
+    setReviewsData((prev) => ({ ...prev, loading: true, error: '' }));
     try {
-      const [availRes, driverRes] = await Promise.all([
+      const [availRes, driverRes, reviewsRes] = await Promise.all([
         getAvailableRides({ page: 1, limit: 10, signal }),
         getDriverRides({ page: 1, limit: 10, signal }),
+        getMyDriverReviews({ page: 1, limit: 5, signal }).catch(() => null),
       ]);
       if (signal?.aborted) return;
 
@@ -87,6 +115,11 @@ export function DriverDashboardPage() {
         availableRides: availRes?.data?.rides || [],
         activeRide: active,
         history: past,
+        error: '',
+      });
+      setReviewsData({
+        loading: false,
+        reviews: reviewsRes?.data?.reviews || [],
         error: '',
       });
     } catch (err) {
@@ -117,11 +150,25 @@ export function DriverDashboardPage() {
 
   useEffect(() => {
     if (!isVerified) return undefined;
+    const intervalMs = connected ? 25000 : 10000;
     const timer = setInterval(() => {
       loadDriverRides();
-    }, 10000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [isVerified, loadDriverRides]);
+  }, [isVerified, connected, loadDriverRides]);
+
+  useEffect(() => {
+    if (!isVerified || !socket || !connected) return undefined;
+    const handleRealTimeSync = () => {
+      loadDriverRides();
+    };
+    socket.on('ride:cancelled', handleRealTimeSync);
+    socket.on('ride:status_updated', handleRealTimeSync);
+    return () => {
+      socket.off('ride:cancelled', handleRealTimeSync);
+      socket.off('ride:status_updated', handleRealTimeSync);
+    };
+  }, [isVerified, socket, connected, loadDriverRides]);
 
   const handleLogout = async () => {
     setActionBusy(true);
@@ -303,6 +350,14 @@ export function DriverDashboardPage() {
                   <dd>{profile.totalCompletedRides}</dd>
                 </div>
                 <div>
+                  <dt>Driver Rating</dt>
+                  <dd>
+                    {profile.ratingCount > 0
+                      ? `★ ${Number(profile.ratingAverage).toFixed(2)} (${profile.ratingCount} reviews)`
+                      : 'No ratings yet'}
+                  </dd>
+                </div>
+                <div>
                   <dt>Availability</dt>
                   <dd>{profile.isAvailable ? 'Available' : 'Offline'}</dd>
                 </div>
@@ -477,6 +532,8 @@ export function DriverDashboardPage() {
                           </button>
                         )}
                       </div>
+
+                      <ActiveDriverLocationPanel activeRide={ridesData.activeRide} />
                     </div>
                   ) : (
                     <div className="status-box">
@@ -504,14 +561,92 @@ export function DriverDashboardPage() {
                           <div className="ride-meta">
                             <span>{ride.distanceKm} km</span>
                             <strong>{formatInr(ride.finalFare ?? ride.estimatedFare)}</strong>
+                            <span>Method: {ride.preferredPaymentMethod}</span>
+                            {ride.status === 'completed' && (
+                              <span>
+                                Payment:{' '}
+                                <strong>
+                                  {ride.payment?.status === 'paid'
+                                    ? `Paid (${ride.payment.gatewayVerified ? 'Razorpay' : 'Cash'})`
+                                    : ride.payment?.status || 'unpaid'}
+                                </strong>
+                              </span>
+                            )}
                             <span>{new Date(ride.createdAt).toLocaleString()}</span>
                           </div>
+                          {ride.status === 'completed' &&
+                            ride.preferredPaymentMethod === 'cash' &&
+                            ride.payment?.status !== 'paid' && (
+                              <div className="action-row">
+                                <button
+                                  type="button"
+                                  className="primary-button small"
+                                  onClick={() => handleConfirmCashPayment(ride.id)}
+                                  disabled={actionBusy}
+                                >
+                                  {actionBusy ? 'Saving...' : 'Confirm Cash Collected'}
+                                </button>
+                              </div>
+                            )}
                         </li>
                       ))}
                     </ul>
                   )}
                 </section>
               </div>
+            )}
+
+            {isVerified && <DriverPerformanceSection />}
+
+            {isVerified && (
+              <section className="panel" aria-labelledby="driver-reviews-heading">
+                <div className="health-header">
+                  <div>
+                    <span className="eyebrow">Passenger Feedback</span>
+                    <h2 id="driver-reviews-heading">Ratings &amp; Reviews</h2>
+                  </div>
+                  <span className="rating-badge">
+                    {profile.ratingCount > 0
+                      ? `★ ${Number(profile.ratingAverage).toFixed(2)} (${profile.ratingCount})`
+                      : 'No ratings yet'}
+                  </span>
+                </div>
+
+                {reviewsData.loading && (
+                  <p className="muted-text">Loading passenger feedback...</p>
+                )}
+
+                {!reviewsData.loading && reviewsData.reviews.length === 0 && (
+                  <div className="status-box">
+                    <strong>No passenger reviews yet</strong>
+                    <p className="muted-text">
+                      Ratings and comments submitted by riders after completed rides will appear here.
+                    </p>
+                  </div>
+                )}
+
+                {!reviewsData.loading && reviewsData.reviews.length > 0 && (
+                  <ul className="ride-list">
+                    {reviewsData.reviews.map((rev) => (
+                      <li key={rev.id} className="ride-item">
+                        <div className="ride-item-top">
+                          <strong>{rev.reviewer?.name || 'Rider'}</strong>
+                          <span className="rating-badge">★ {rev.rating}/5</span>
+                        </div>
+                        {rev.comment ? (
+                          <p className="ride-route">&ldquo;{rev.comment}&rdquo;</p>
+                        ) : (
+                          <p className="muted-text">No written comment provided.</p>
+                        )}
+                        <div className="ride-meta">
+                          <span>{rev.ride?.vehicleType || 'Ride'}</span>
+                          <span>{new Date(rev.createdAt).toLocaleString()}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             )}
           </>
         )}

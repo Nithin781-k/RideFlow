@@ -5,6 +5,11 @@ import * as authService from '../services/authService';
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+
+  const bumpSession = useCallback(() => {
+    setSessionEpoch((n) => n + 1);
+  }, []);
 
   const refreshUser = useCallback(async (signal) => {
     try {
@@ -48,7 +53,18 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (credentials) => {
     const response = await authService.loginUser(credentials);
     const loggedInUser = response?.data?.user || null;
+
+    // Defense-in-depth: never grant UI session if Admin Login returned a non-admin account
+    if (credentials?.loginType === 'admin' && loggedInUser?.role !== 'admin') {
+      await authService.logoutUser().catch(() => null);
+      setUser(null);
+      throw new Error(
+        'This login portal is restricted to existing Admin accounts. Please use User Login.'
+      );
+    }
+
     setUser(loggedInUser);
+    setSessionEpoch((n) => n + 1);
     return loggedInUser;
   }, []);
 
@@ -56,6 +72,7 @@ export function AuthProvider({ children }) {
     const response = await authService.registerRider(payload);
     const registeredUser = response?.data?.user || null;
     setUser(registeredUser);
+    setSessionEpoch((n) => n + 1);
     return registeredUser;
   }, []);
 
@@ -64,6 +81,7 @@ export function AuthProvider({ children }) {
       await authService.logoutUser();
     } finally {
       setUser(null);
+      setSessionEpoch((n) => n + 1);
     }
   }, []);
 
@@ -71,13 +89,15 @@ export function AuthProvider({ children }) {
     () => ({
       user,
       loading,
+      sessionEpoch,
       isAuthenticated: Boolean(user),
       login,
       register,
       logout,
       refreshUser,
+      bumpSession,
     }),
-    [user, loading, login, register, logout, refreshUser]
+    [user, loading, sessionEpoch, login, register, logout, refreshUser, bumpSession]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

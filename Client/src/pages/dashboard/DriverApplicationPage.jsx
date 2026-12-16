@@ -14,6 +14,7 @@ export function DriverApplicationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [profile, setProfile] = useState(null);
   const [vehicles, setVehicles] = useState([]);
+  const [reapplying, setReapplying] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -112,6 +113,7 @@ export function DriverApplicationPage() {
       });
       setProfile(response?.data?.profile || null);
       setVehicles(response?.data?.vehicle ? [response.data.vehicle] : []);
+      setReapplying(false);
       setSuccess('Driver application submitted. Waiting for administrator verification.');
     } catch (err) {
       const detail = err.details?.[0]?.message;
@@ -215,6 +217,31 @@ export function DriverApplicationPage() {
                 <Link to="/driver" className="primary-button">
                   Go to Driver Dashboard
                 </Link>
+              ) : profile.verificationStatus === 'rejected' && user?.role === ROLES.RIDER ? (
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => {
+                    const primaryVeh = vehicles[0];
+                    setForm((prev) => ({
+                      ...prev,
+                      licenseNumber: '',
+                      licenseExpiry: '',
+                      vehicleType: primaryVeh?.vehicleType || prev.vehicleType,
+                      make: primaryVeh?.make || prev.make,
+                      model: primaryVeh?.model || prev.model,
+                      color: primaryVeh?.color || prev.color,
+                      plateNumber: primaryVeh?.plateNumber || prev.plateNumber,
+                      seatCapacity: primaryVeh?.seatCapacity ? String(primaryVeh.seatCapacity) : prev.seatCapacity,
+                    }));
+                    setReapplying(true);
+                    setError('');
+                    setSuccess('');
+                  }}
+                  disabled={submitting}
+                >
+                  {reapplying ? 'Editing Reapplication Below' : 'Edit & Reapply'}
+                </button>
               ) : (
                 <button
                   type="button"
@@ -232,7 +259,7 @@ export function DriverApplicationPage() {
           </div>
         )}
 
-        {!loading && !profile && (
+        {!loading && (!profile || (profile.verificationStatus === 'rejected' && reapplying)) && user?.role === ROLES.RIDER && (
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
             <p className="muted-text">
               Submit your driving licence and vehicle details. An administrator will review and
