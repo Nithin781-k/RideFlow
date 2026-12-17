@@ -1,58 +1,58 @@
 :root {
-  /* RideFlow Light-Theme Brand Palette */
-  --rf-primary: #2563eb;
-  --rf-primary-hover: #1d4ed8;
-  --rf-primary-light: #eff6ff;
-  --rf-primary-border: #bfdbfe;
+  /* Official RideFlow Palette: Black + White + Red + Peach */
+  --rf-black: #111111;
+  --rf-black-soft: #1c1c1c;
+  --rf-white: #ffffff;
+  --rf-warm-white: #faf9f6;
+  --rf-red: #e54848;
+  --rf-red-dark: #cf3737;
+  --rf-peach: #f6c7b5;
+  --rf-peach-light: #fff0e9;
+  --rf-grey: #777777;
+  --rf-border: #e5e5e5;
 
-  --rf-orange: #f59e0b;
-  --rf-orange-dark: #b45309;
-  --rf-orange-light: #fff7ed;
-  --rf-orange-border: #fed7aa;
+  /* Semantic tokens derived strictly from official palette */
+  --rf-primary: var(--rf-red);
+  --rf-primary-hover: var(--rf-red-dark);
+  --rf-primary-light: var(--rf-peach-light);
+  --rf-primary-border: var(--rf-peach);
 
-  --rf-green: #16a34a;
-  --rf-green-dark: #15803d;
-  --rf-green-light: #f0fdf4;
-  --rf-green-border: #bbf7d0;
+  --rf-bg: var(--rf-warm-white);
+  --rf-surface: var(--rf-white);
+  --rf-surface-subtle: var(--rf-warm-white);
+  --rf-text: var(--rf-black);
+  --rf-text-muted: var(--rf-grey);
+  --rf-border-strong: #d4d4d4;
 
-  --rf-danger: #dc2626;
-  --rf-danger-light: #fef2f2;
-  --rf-danger-border: #fecaca;
+  --rf-danger: var(--rf-red-dark);
+  --rf-danger-light: var(--rf-peach-light);
+  --rf-danger-border: var(--rf-peach);
 
-  --rf-bg: #f8fafc;
-  --rf-surface: #ffffff;
-  --rf-surface-subtle: #f1f5f9;
-  --rf-text: #172033;
-  --rf-text-muted: #64748b;
-  --rf-border: #e2e8f0;
-  --rf-border-strong: #cbd5e1;
+  --rf-radius-sm: 6px;
+  --rf-radius-md: 10px;
+  --rf-radius-lg: 14px;
+  --rf-shadow-sm: 0 1px 3px rgba(17, 17, 17, 0.05);
+  --rf-shadow-md: 0 8px 24px rgba(17, 17, 17, 0.07);
 
-  --rf-radius-sm: 8px;
-  --rf-radius-md: 12px;
-  --rf-radius-lg: 16px;
-  --rf-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --rf-shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06);
-
-  /* Semantic aliases preserved for existing views */
+  /* Compatibility aliases */
   --bg: var(--rf-surface);
   --page-bg: var(--rf-bg);
   --text: var(--rf-text-muted);
   --text-h: var(--rf-text);
   --border: var(--rf-border);
-  --code-bg: var(--rf-surface-subtle);
-  --accent: var(--rf-primary);
-  --accent-bg: var(--rf-primary-light);
-  --accent-border: var(--rf-primary-border);
-  --social-bg: var(--rf-bg);
+  --code-bg: var(--rf-warm-white);
+  --accent: var(--rf-red);
+  --accent-bg: var(--rf-peach-light);
+  --accent-border: var(--rf-peach);
   --shadow: var(--rf-shadow-sm);
 
-  --sans: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --heading: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --sans: 'Inter', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --heading: 'Inter', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   color-scheme: light;
   font-family: var(--sans);
-  font-size: 16px;
+  font-size: 15.5px;
   line-height: 1.55;
   color: var(--rf-text);
   background-color: var(--rf-bg);
@@ -97,32 +97,42 @@ h3,
 h4 {
   font-family: var(--heading);
   color: var(--rf-text);
-  line-height: 1.22;
+  line-height: 1.24;
   letter-spacing: -0.02em;
   margin: 0;
 }
 
 h1 {
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  font-size: clamp(1.55rem, 2.6vw, 2.15rem);
   font-weight: 700;
 }
 
 h2 {
-  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  font-size: clamp(1.15rem, 1.8vw, 1.4rem);
   font-weight: 650;
 }
 
 h3 {
-  font-size: 1.0625rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+h4 {
+  font-size: 0.925rem;
   font-weight: 600;
 }
 
 p {
   margin: 0;
+  line-height: 1.55;
 }
 
 a {
-  color: var(--rf-primary);
+  color: var(--rf-red);
+}
+
+a:hover {
+  color: var(--rf-red-dark);
 }
 
 a:focus-visible,
@@ -130,16 +140,16 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--rf-primary);
+  outline: 2px solid var(--rf-red);
   outline-offset: 2px;
 }
 
 code {
   font-family: var(--mono);
-  font-size: 0.875em;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--rf-surface-subtle);
-  color: var(--rf-text);
+  font-size: 0.85em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--rf-warm-white);
+  color: var(--rf-black);
   border: 1px solid var(--rf-border);
 }
