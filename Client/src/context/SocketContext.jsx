@@ -5,7 +5,25 @@ import { useAuth } from '../hooks/useAuth';
 import { API_BASE_URL } from '../services/api';
 
 function resolveSocketOrigin() {
-  return API_BASE_URL.replace(/\/api\/?$/, '');
+  const explicitSocketUrl = import.meta.env.VITE_SOCKET_URL
+    ? String(import.meta.env.VITE_SOCKET_URL).trim().replace(/\/+$/, '')
+    : '';
+  if (explicitSocketUrl) {
+    return explicitSocketUrl;
+  }
+
+  const configuredApiUrl = import.meta.env.VITE_API_URL
+    ? String(import.meta.env.VITE_API_URL).trim().replace(/\/+$/, '')
+    : '';
+  if (/^https?:\/\//i.test(configuredApiUrl)) {
+    return configuredApiUrl.replace(/\/api\/?$/, '');
+  }
+
+  if (/^https?:\/\//i.test(API_BASE_URL)) {
+    return API_BASE_URL.replace(/\/api\/?$/, '');
+  }
+
+  return '';
 }
 
 export function SocketProvider({ children }) {
@@ -20,6 +38,10 @@ export function SocketProvider({ children }) {
     }
 
     const origin = resolveSocketOrigin();
+    if (!origin) {
+      return undefined;
+    }
+
     const client = io(origin, {
       withCredentials: true,
       autoConnect: true,

@@ -49,9 +49,15 @@ test('Rider UI removes simulated_online from new payment selections while Admin 
   assert.match(adminPayments, /'simulated_online'/);
 });
 
-test('Client deployment config (vercel.json), Node engines, and api.js production URL guard exist', () => {
+test('Client deployment config (vercel.json), Node engines, and api.js production proxy config exist', () => {
   const vercelJson = JSON.parse(fs.readFileSync(path.join(clientRoot, 'vercel.json'), 'utf8'));
-  assert.deepEqual(vercelJson.rewrites, [{ source: '/(.*)', destination: '/index.html' }]);
+  assert.deepEqual(vercelJson.rewrites, [
+    {
+      source: '/api/:path*',
+      destination: 'https://rideflow-wutu.onrender.com/api/:path*',
+    },
+    { source: '/(.*)', destination: '/index.html' },
+  ]);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(clientRoot, 'package.json'), 'utf8'));
   assert.ok(pkg.engines?.node);
@@ -59,6 +65,13 @@ test('Client deployment config (vercel.json), Node engines, and api.js productio
   const apiSrc = fs.readFileSync(path.join(clientRoot, 'src', 'services', 'api.js'), 'utf8');
   assert.match(apiSrc, /import\.meta\.env\.DEV/);
   assert.match(apiSrc, /VITE_API_URL/);
+  assert.match(apiSrc, /'\/api'/);
+
+  const socketSrc = fs.readFileSync(
+    path.join(clientRoot, 'src', 'context', 'SocketContext.jsx'),
+    'utf8'
+  );
+  assert.match(socketSrc, /VITE_SOCKET_URL/);
 });
 
 test('Login Type Selection routes, navigation actions, and role-safe LoginPage modes are configured', () => {

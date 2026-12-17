@@ -1,6 +1,10 @@
-const rawApiUrl =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
+// Local dev uses VITE_API_URL (default http://localhost:5000/api).
+// Production builds use the same-origin '/api' proxy unless VITE_USE_DIRECT_API=true is explicitly set.
+const rawApiUrl = import.meta.env.DEV
+  ? import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+  : import.meta.env.VITE_USE_DIRECT_API === 'true' && import.meta.env.VITE_API_URL
+    ? import.meta.env.VITE_API_URL
+    : '/api';
 
 export const API_BASE_URL = rawApiUrl.replace(/\/+$/, '');
 
