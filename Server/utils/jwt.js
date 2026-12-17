@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const AppError = require('./AppError');
+const { getAllowedOrigins } = require('../config/cors');
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -38,7 +39,8 @@ function generateCsrfToken() {
 function resolveCookieSecurityPolicy() {
   const isProd = process.env.NODE_ENV === 'production';
   const isCrossSite = process.env.COOKIE_CROSS_SITE === 'true';
-  const clientUsesHttps = /^https:\/\//i.test(process.env.CLIENT_URL || '');
+  const configuredOrigins = getAllowedOrigins({ fallbackToDefault: false });
+  const clientUsesHttps = configuredOrigins.some((origin) => /^https:\/\//i.test(origin));
   const secure =
     process.env.COOKIE_SECURE === 'true' || isCrossSite || (isProd && clientUsesHttps);
   const sameSite = isCrossSite ? 'none' : 'lax';

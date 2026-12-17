@@ -1,4 +1,5 @@
 const AppError = require('../utils/AppError');
+const { parseOriginList } = require('./cors');
 
 const PLACEHOLDER_JWT_VALUES = new Set([
   'replace_with_a_long_random_secret',
@@ -36,14 +37,25 @@ function validateServerEnv({ logger = console } = {}) {
     errors.push('JWT_SECRET must be at least 32 characters in production');
   }
 
-  const clientUrl = process.env.CLIENT_URL ? process.env.CLIENT_URL.trim() : '';
+  const rawClientUrl = process.env.CLIENT_URL ? process.env.CLIENT_URL.trim() : '';
+  const clientOrigins = parseOriginList(rawClientUrl);
+  const additionalOrigins = parseOriginList(process.env.CLIENT_ORIGINS);
+  const allConfiguredOrigins = [...clientOrigins, ...additionalOrigins];
+
   if (isProd) {
-    if (!clientUrl) {
+    if (clientOrigins.length === 0) {
       errors.push('CLIENT_URL must be explicitly set in production');
-    } else if (clientUrl === '*' || isLocalUrl(clientUrl)) {
-      errors.push('CLIENT_URL must be a specific non-localhost origin in production');
-    } else if (!/^https?:\/\//i.test(clientUrl)) {
-      errors.push('CLIENT_URL must start with http:// or https://');
+    } else {
+      for (const origin of allConfiguredOrigins) {
+        if (origin === '*' || isLocalUrl(origin)) {
+          errors.push('CLIENT_URL must contain specific non-localhost origins in production');
+          break;
+        }
+        if (!/^https?:\/\//i.test(origin)) {
+          errors.push('CLIENT_URL origins must start with http:// or https://');
+          break;
+        }
+      }
     }
   }
 
@@ -69,7 +81,7 @@ function validateServerEnv({ logger = console } = {}) {
     warnings.push('RAZORPAY_WEBHOOK_SECRET is not set; external webhook verification is disabled');
   }
 
-  if (isProd && clientUrl.startsWith('http://')) {
+  if (isProd && allConfiguredOrigins.some((origin) => origin.startsWith('http://'))) {
     warnings.push('CLIENT_URL uses HTTP instead of HTTPS in production');
   }
 

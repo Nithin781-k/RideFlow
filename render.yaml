@@ -27,8 +27,12 @@ services:
       # Enter MongoDB Atlas URI pointing explicitly to /rideflow_production (never /test).
       - key: MONGO_URI
         sync: false
-      # Enter exact deployed Vercel HTTPS origin with no trailing slash (e.g. https://rideflow.vercel.app).
+      # Enter exact deployed Vercel HTTPS origin(s) with no trailing slash (comma-separated if multiple,
+      # e.g. https://ride-flow-hdu7hm6ud-ride-flow2.vercel.app,https://ride-flow-me81.vercel.app).
       - key: CLIENT_URL
+        sync: false
+      # Optional additional comma-separated allowed frontend origins
+      - key: CLIENT_ORIGINS
         sync: false
       # Keep Razorpay in Test Mode (rzp_test_*) until staging verification & Live KYC are complete.
       - key: RAZORPAY_KEY_ID

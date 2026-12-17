@@ -41,10 +41,10 @@ function parseCookieHeader(cookieHeader = '') {
 /**
  * Attaches an authenticated, origin-restricted Socket.IO server to an existing HTTP server.
  */
-function initSocketServer(httpServer, { allowedOrigin }) {
+function initSocketServer(httpServer, { allowedOrigin, corsOrigin } = {}) {
   const io = new Server(httpServer, {
     cors: {
-      origin: allowedOrigin,
+      origin: corsOrigin || allowedOrigin,
       credentials: true,
       methods: ['GET', 'POST'],
     },

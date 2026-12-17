@@ -7,6 +7,7 @@ const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
 const { connectDB } = require('./config/db');
 const { validateServerEnv } = require('./config/env');
+const { buildCorsOptions, createCorsOriginValidator } = require('./config/cors');
 const healthRoutes = require('./routes/healthRoutes');
 const authRoutes = require('./routes/authRoutes');
 const rideRoutes = require('./routes/rideRoutes');
@@ -27,7 +28,7 @@ const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
-const allowedOrigin = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '');
+const socketCorsOrigin = createCorsOriginValidator();
 
 // Configure proxy trust so req.ip & rate limiting work accurately behind reverse proxies
 const trustProxyRaw = process.env.TRUST_PROXY;
@@ -50,15 +51,8 @@ app.use(
   })
 );
 
-// Allow requests from the React frontend origin
-app.use(
-  cors({
-    origin: allowedOrigin,
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
-  })
-);
+// Allow requests only from explicitly configured frontend origins
+app.use(cors(buildCorsOptions()));
 
 // Razorpay webhook MUST receive exact raw body bytes before express.json() parses the payload
 app.post(
@@ -102,7 +96,7 @@ async function startServer() {
       console.log(`RideFlow server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
     });
 
-    const io = initSocketServer(server, { allowedOrigin });
+    const io = initSocketServer(server, { corsOrigin: socketCorsOrigin });
 
     let holdSweepRunning = false;
     const holdSweepTimer = setInterval(() => {
